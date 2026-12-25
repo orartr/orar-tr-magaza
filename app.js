@@ -120,14 +120,14 @@
     return fetch(u, { cache: 'no-store' }).then(function (r) {
       if (!r.ok) {
         if (window.console && console.warn) {
-          console.warn('[Canlı Senkron]', label, 'HTTP', r.status, u);
+          console.warn('[Orar TR]', label, 'HTTP', r.status, u);
         }
         return { ok: false, status: r.status, data: null };
       }
       return r.json().then(function (d) { return { ok: true, status: r.status, data: d }; });
     }).catch(function (err) {
       if (window.console && console.warn) {
-        console.warn('[Canlı Senkron]', label, 'bağlantı hatası', err);
+        console.warn('[Orar TR]', label, 'bağlantı hatası', err);
       }
       return { ok: false, status: 0, data: null };
     });
@@ -306,7 +306,7 @@
   }
   function saveToCloud(collection, docId, fields) {
     if (!hasCloudConfig()) {
-      return Promise.reject(new Error('Bulut kaydı yapılandırılmamış. Lütfen uygulamadan Yayınla tuşuna basarak siteyi güncelleyin.'));
+      return Promise.reject(new Error('Orar TR kayıt bağlantısı yapılandırılmamış. Lütfen uygulamadan Yayınla tuşuna basarak siteyi güncelleyin.'));
     }
     var pid = String(STORE.firebaseProjectId).trim();
     var dbId = String(STORE.firestoreDatabaseId).trim();
@@ -357,7 +357,7 @@
   }
   function saveOrderAndStatusToCloud(orderDocId, orderFields, orderNumber, statusFields) {
     if (!hasCloudConfig()) {
-      return Promise.reject(new Error('Bulut kaydı yapılandırılmamış. Lütfen uygulamadan Yayınla tuşuna basarak siteyi güncelleyin.'));
+      return Promise.reject(new Error('Orar TR kayıt bağlantısı yapılandırılmamış. Lütfen uygulamadan Yayınla tuşuna basarak siteyi güncelleyin.'));
     }
     var pid = String(STORE.firebaseProjectId).trim();
     var dbId = String(STORE.firestoreDatabaseId).trim();
@@ -1290,13 +1290,16 @@
 
     var bot = el('div', 'footer-bottom');
     bot.appendChild(el('div', '', STORE.copyrightText || ''));
-    var badge = link(url(''), 'orar-brand-pill');
+    var badge = el('a', 'orar-brand-pill');
+    badge.href = 'https://www.orar.tr';
+    badge.target = '_blank';
+    badge.rel = 'noopener noreferrer';
     var bi = el('img', 'orar-brand-logo');
-    bi.src = url(STORE.logo || STORE.appIcon); bi.alt = STORE.brandName || '';
+    bi.src = url(STORE.logo || STORE.appIcon); bi.alt = STORE.brandName || 'Orar TR';
     badge.appendChild(bi);
     var bt = el('div', 'orar-brand-text');
-    bt.appendChild(el('strong', '', STORE.brandName || 'Mağaza'));
-    bt.appendChild(el('span', '', STORE.poweredByText || 'Resmi Mağaza'));
+    bt.appendChild(el('strong', '', STORE.brandName || 'Orar TR'));
+    bt.appendChild(el('span', '', STORE.poweredByText || 'www.orar.tr'));
     badge.appendChild(bt);
     bot.appendChild(badge);
     f.appendChild(bot);
