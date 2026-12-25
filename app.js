@@ -131,9 +131,22 @@
       if (cfgDoc && cfgDoc.fields) {
         var c = parseDocFields(cfgDoc);
         sigParts.push(cfgDoc.updateTime || JSON.stringify(c));
-        ['brandName','heroTitle','heroSubtitle','heroButtonText','aboutBadge','aboutTitle','aboutContent','productsSectionTitle','productsSectionSubtitle','address','phone','email','whatsappNumber','bankInfo','copyrightText','themeId'].forEach(function (k) {
+        [
+          'brandName','heroBadge','heroTitle','heroSubtitle','heroButtonText','heroSecondaryButtonText',
+          'trustBadge1','trustBadge2','trustBadge3',
+          'feature1Title','feature1Desc','feature2Title','feature2Desc','feature3Title','feature3Desc',
+          'contactCtaTitle','contactCtaSubtitle','contactCtaButtonText',
+          'checkoutBannerTitle','checkoutBannerSubtitle','checkoutInfoNotice','iyzicoNoticeText',
+          'orderQueryTitle','orderQuerySubtitle',
+          'contactBannerTitle','contactBannerSubtitle','contactFormTitle','contactFormSubtitle',
+          'footerLinksTitle','footerLegalTitle','pageCtaTitle','pageCtaSubtitle',
+          'aboutBadge','aboutTitle','aboutContent','productsSectionTitle','productsSectionSubtitle',
+          'address','phone','email','whatsappNumber','bankInfo','copyrightText','poweredByText','themeId'
+        ].forEach(function (k) {
           if (typeof c[k] === 'string' && c[k] !== '') STORE[k] = c[k];
         });
+        if (typeof c.iyzicoEnabled === 'boolean') STORE.iyzicoEnabled = c.iyzicoEnabled;
+        if (typeof c.iyzicoProxyUrl === 'string') STORE.iyzicoProxyUrl = c.iyzicoProxyUrl.trim();
         if (typeof c.kvkkText === 'string' && c.kvkkText !== '') STORE.legal.kvkk = c.kvkkText;
         if (typeof c.privacyPolicyText === 'string' && c.privacyPolicyText !== '') STORE.legal.privacy = c.privacyPolicyText;
         if (typeof c.termsText === 'string' && c.termsText !== '') STORE.legal.terms = c.termsText;
@@ -256,6 +269,66 @@
         return resp.text().then(function (t) {
           throw new Error('Kayıt sunucusu yanıt vermedi (HTTP ' + resp.status + ').');
         });
+      }
+      return resp.json();
+    });
+  }
+  function statusBadgeClass(st) {
+    if (st === 'Onaylandı') return 'status-badge status-approved';
+    if (st === 'Hazırlanıyor') return 'status-badge status-processing';
+    if (st === 'Tamamlandı') return 'status-badge status-completed';
+    if (st === 'İptal') return 'status-badge status-cancelled';
+    return 'status-badge status-pending';
+  }
+  function sha256Hex(text) {
+    var clean = String(text || '').trim().toLowerCase();
+    if (window.crypto && window.crypto.subtle && window.TextEncoder) {
+      return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(clean)).then(function (buf) {
+        return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+          return ('00' + b.toString(16)).slice(-2);
+        }).join('');
+      });
+    }
+    return Promise.reject(new Error('Tarayıcı SHA-256 özetlemeyi desteklemiyor.'));
+  }
+  function saveOrderAndStatusToCloud(orderDocId, orderFields, orderNumber, statusFields) {
+    if (!hasCloudConfig()) {
+      return Promise.reject(new Error('Bulut kaydı yapılandırılmamış. Lütfen uygulamadan Yayınla tuşuna basarak siteyi güncelleyin.'));
+    }
+    var pid = String(STORE.firebaseProjectId).trim();
+    var dbId = String(STORE.firestoreDatabaseId).trim();
+    var uid = String(STORE.storeOwnerUid).trim();
+    var endpoint = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(pid) +
+      '/databases/' + encodeURIComponent(dbId) + '/documents:commit';
+    var orderName = 'projects/' + pid + '/databases/' + dbId + '/documents/users/' + uid + '/orders/' + orderDocId;
+    var statusName = 'projects/' + pid + '/databases/' + dbId + '/documents/users/' + uid + '/orderStatus/' + orderNumber;
+    var body = {
+      writes: [
+        {
+          update: { name: orderName, fields: orderFields },
+          updateTransforms: [
+            { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }
+          ],
+          currentDocument: { exists: false }
+        },
+        {
+          update: { name: statusName, fields: statusFields },
+          updateTransforms: [
+            { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }
+          ],
+          currentDocument: { exists: false }
+        }
+      ]
+    };
+    return fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (resp) {
+      if (!resp.ok) {
+        return saveToCloud('orders', orderDocId, orderFields);
       }
       return resp.json();
     });
@@ -386,8 +459,8 @@
   function makeContactFormCard() {
     var card = el('div', 'card');
     var form = el('form');
-    form.appendChild(el('h3', '', 'İletişim Formu'));
-    var sub = el('p', '', 'Mesajınız doğrudan mağaza yönetim uygulamasına kaydedilir.');
+    form.appendChild(el('h3', '', STORE.contactFormTitle || 'İletişim Formu'));
+    var sub = el('p', '', STORE.contactFormSubtitle || 'Mesajınız doğrudan mağaza yönetim uygulamasına kaydedilir.');
     sub.style.color = 'var(--muted)'; sub.style.fontSize = '0.9rem'; sub.style.margin = '4px 0 16px';
     form.appendChild(sub);
 
@@ -486,16 +559,20 @@
   function renderHome(root) {
     var hero = el('section', 'hero');
     var hi = el('div', 'hero-inner');
-    hi.appendChild(el('div', 'hero-pill', '✨ ' + STORE.brandName + ' • Resmi Online Mağaza'));
+    hi.appendChild(el('div', 'hero-pill', '✨ ' + STORE.brandName + ' • ' + (STORE.heroBadge || 'Resmi Online Mağaza')));
     hi.appendChild(el('h1', '', STORE.heroTitle));
     hi.appendChild(el('p', '', STORE.heroSubtitle));
     var actions = el('div', 'hero-actions');
     actions.appendChild(link(url('urunler/'), 'btn-primary', '🛒 ' + (STORE.heroButtonText || 'Ürünleri İncele')));
-    actions.appendChild(link(url('iletisim/'), 'btn-ghost', '💬 İletişime Geç'));
+    actions.appendChild(link(url('iletisim/'), 'btn-ghost', '💬 ' + (STORE.heroSecondaryButtonText || 'İletişime Geç')));
     hi.appendChild(actions);
     var trust = el('div', 'trust-row');
-    ['✓ Online Ödeme Yok • Form Siparişi', '✓ Hızlı WhatsApp Destek', '✓ %100 Mobil Uyumlu'].forEach(function (t) {
-      trust.appendChild(el('span', '', t));
+    [
+      STORE.trustBadge1 || 'İyzico Sanal POS & Havale / EFT',
+      STORE.trustBadge2 || 'Hızlı WhatsApp Destek',
+      STORE.trustBadge3 || '%100 Mobil Uyumlu',
+    ].forEach(function (t) {
+      if (t) trust.appendChild(el('span', '', '✓ ' + t));
     });
     hi.appendChild(trust);
     hero.appendChild(hi);
@@ -514,9 +591,9 @@
     // Symmetrical 3-column Features
     var fg = el('div', 'features-grid');
     [
-      ['⚡', 'Hızlı & Kolay Sipariş', 'Ürünleri sepete ekleyin, formu doldurun ve tek tıkla siparişinizi iletin.'],
-      ['🛡️', 'Güvenli Şeffaf Süreç', 'Sitede kart bilgisi istenmez; ödeme ve onay süreci güvenle tamamlanır.'],
-      ['💬', '7/24 WhatsApp Destek', 'Sağ alttaki sabit WhatsApp butonundan bize anında ulaşabilirsiniz.'],
+      ['⚡', STORE.feature1Title || 'Hızlı & Kolay Sipariş', STORE.feature1Desc || 'Ürünleri sepete ekleyin, ödemenizi seçin ve tek tıkla siparişinizi tamamlayın.'],
+      ['🛡️', STORE.feature2Title || 'Güvenli Ödeme Altyapısı', STORE.feature2Desc || 'İyzico Sanal POS veya Havale / EFT ile güvenle ödeyin.'],
+      ['💬', STORE.feature3Title || '7/24 WhatsApp Destek', STORE.feature3Desc || 'Sağ alttaki sabit WhatsApp butonundan bize anında ulaşabilirsiniz.'],
     ].forEach(function (f) {
       var fc = el('div', 'card feature-card');
       fc.appendChild(el('div', 'feature-ico', f[0]));
@@ -562,10 +639,10 @@
     var cta = el('div', 'card page-cta');
     cta.style.marginTop = '12px';
     var tx = el('div');
-    tx.appendChild(el('h3', '', 'Sorularınız mı var?'));
-    tx.appendChild(el('p', '', 'Teklif, destek veya bilgi almak için iletişim sayfamızdan bize hemen yazabilirsiniz.'));
+    tx.appendChild(el('h3', '', STORE.contactCtaTitle || 'Sorularınız mı var?'));
+    tx.appendChild(el('p', '', STORE.contactCtaSubtitle || 'Teklif, destek veya bilgi almak için iletişim sayfamızdan bize hemen yazabilirsiniz.'));
     cta.appendChild(tx);
-    cta.appendChild(link(url('iletisim/'), 'btn-primary', 'İletişime Geç'));
+    cta.appendChild(link(url('iletisim/'), 'btn-primary', STORE.contactCtaButtonText || 'İletişime Geç'));
     cont.appendChild(cta);
 
     root.appendChild(cont);
@@ -661,7 +738,10 @@
   }
 
   function renderCheckout(root) {
-    root.appendChild(makeBanner('Sipariş Formu', 'Online ödeme alınmaz; siparişiniz doğrudan mağaza uygulamasına kaydedilir.'));
+    root.appendChild(makeBanner(
+      STORE.checkoutBannerTitle || 'Ödeme ve Sipariş',
+      STORE.checkoutBannerSubtitle || 'İyzico Sanal POS (Kredi / Banka Kartı) veya Havale / EFT ile güvenle sipariş verebilirsiniz.'
+    ));
     var cont = el('div', 'container stack');
     var lines = cartLines();
     if (lines.length === 0) {
@@ -685,7 +765,7 @@
     cont.appendChild(sum);
 
     var formCard = el('form', 'card');
-    formCard.appendChild(el('div', 'info-note', 'Online kart ödemesi alınmaz. Formu gönderdiğinizde siparişiniz anında ve güvenli olarak mağaza yönetim uygulamasına kaydedilir.'));
+    formCard.appendChild(el('div', 'info-note', STORE.checkoutInfoNotice || 'Ana ödeme yöntemi olarak İyzico Sanal POS ile kart ödemesini veya ek seçenek olarak Havale / EFT yöntemini seçebilirsiniz.'));
 
     var errBox = el('div', 'info-note');
     errBox.style.display = 'none';
@@ -713,19 +793,70 @@
     var fTax = makeField('Vergi / TC', 'text', 'taxOrTc', 'İsteğe bağlı', false);
     g3.appendChild(fInvWrap); g3.appendChild(fTax.wrap); g3.style.marginBottom = '14px';
 
+    var selectedPayment = (STORE.iyzicoEnabled !== false) ? 'İyzico Sanal POS' : 'Havale / EFT';
     var fPayWrap = el('div', 'field');
-    fPayWrap.appendChild(el('label', '', 'Ödeme Yöntemi Tercihi'));
-    var fPay = el('select');
-    ['Havale / EFT', 'Kapıda Ödeme', 'Teklif / Görüşme Sonrası'].forEach(function (v) {
-      var o = el('option', '', v); o.value = v; fPay.appendChild(o);
-    });
-    fPayWrap.appendChild(fPay);
-    var fNote = makeField('Sipariş Notu', 'textarea', 'note', 'Eklemek istediğiniz notlar', false);
+    fPayWrap.appendChild(el('label', '', 'Ödeme Yöntemi'));
+    var iyzicoBox = el('div', 'info-note pre-text');
+    var bankBox = el('div', 'info-note pre-text');
+    var submitBtn = el('button', 'btn-primary', selectedPayment === 'İyzico Sanal POS' ? 'İyzico ile Ödemeye Geç' : 'Siparişi Oluştur');
+    submitBtn.type = 'submit';
 
-    [g1, g2, fAddr.wrap, g3, fPayWrap, fNote.wrap].forEach(function (w) { formCard.appendChild(w); });
-    if (STORE.bankInfo) formCard.appendChild(el('div', 'info-note pre-text', STORE.bankInfo));
-    var submitBtn = el('button', 'btn-primary', 'Siparişi Oluştur'); submitBtn.type = 'submit';
+    var payOptions = [];
+    if (STORE.iyzicoEnabled !== false) {
+      payOptions.push({
+        value: 'İyzico Sanal POS',
+        title: '💳 İyzico Sanal POS (Kredi / Banka Kartı)',
+        desc: 'Ana ödeme yöntemi • 3D Secure ile güvenli kart ödemesi'
+      });
+    }
+    payOptions.push({
+      value: 'Havale / EFT',
+      title: '🏦 Havale / EFT',
+      desc: 'Ek ödeme yöntemi • Banka hesabımıza havale ile ödeyin'
+    });
+
+    var payCards = [];
+    function refreshPaymentUI() {
+      payCards.forEach(function (item) {
+        item.card.classList.toggle('selected', item.value === selectedPayment);
+        item.radio.checked = item.value === selectedPayment;
+      });
+      var isIyzico = selectedPayment === 'İyzico Sanal POS';
+      iyzicoBox.style.display = isIyzico ? 'block' : 'none';
+      bankBox.style.display = (!isIyzico && STORE.bankInfo) ? 'block' : 'none';
+      submitBtn.textContent = isIyzico ? '💳 İyzico ile Ödemeye Geç' : '🏦 Siparişi Oluştur (Havale / EFT)';
+    }
+
+    payOptions.forEach(function (opt) {
+      var card = el('label', 'pay-option-card');
+      var radio = el('input');
+      radio.type = 'radio';
+      radio.name = 'paymentMethod';
+      radio.value = opt.value;
+      radio.style.marginTop = '4px';
+      var tx = el('div');
+      tx.appendChild(el('strong', '', opt.title));
+      tx.appendChild(el('small', '', opt.desc));
+      card.appendChild(radio);
+      card.appendChild(tx);
+      card.onclick = function () {
+        selectedPayment = opt.value;
+        refreshPaymentUI();
+      };
+      fPayWrap.appendChild(card);
+      payCards.push({ value: opt.value, card: card, radio: radio });
+    });
+
+    iyzicoBox.textContent = (STORE.iyzicoNoticeText || 'Kredi ve banka kartı ödemeleriniz İyzico Sanal POS altyapısı ile güvenle işlenir.') +
+      ((STORE.iyzicoProxyUrl && STORE.iyzicoProxyUrl.indexOf('https://') === 0)
+        ? '\nSipariş oluşturulduktan sonra güvenli İyzico ödeme ekranına yönlendirileceksiniz.'
+        : '\nNot: İyzico sunucu adresi henüz tanımlanmadığı için siparişiniz kaydedilir ve ödeme bağlantısı için sizinle iletişime geçilir.');
+    bankBox.textContent = STORE.bankInfo || '';
+
+    var fNote = makeField('Sipariş Notu', 'textarea', 'note', 'Eklemek istediğiniz notlar', false);
+    [g1, g2, fAddr.wrap, g3, fPayWrap, iyzicoBox, bankBox, fNote.wrap].forEach(function (w) { formCard.appendChild(w); });
     formCard.appendChild(submitBtn);
+    refreshPaymentUI();
 
     formCard.onsubmit = function (ev) {
       ev.preventDefault();
@@ -737,7 +868,7 @@
       var address = fAddr.input.value.trim();
       var invoiceType = fInv.value === 'Kurumsal' ? 'Kurumsal' : 'Bireysel';
       var taxOrTc = fTax.input.value.trim();
-      var paymentMethod = fPay.value;
+      var paymentMethod = selectedPayment;
       var note = fNote.input.value.trim();
 
       if (customerName.length < 1 || email.length < 3 || phone.length < 1) {
@@ -750,8 +881,9 @@
       submitBtn.textContent = 'Sipariş kaydediliyor…';
 
       var safeTotal = Math.max(0, Math.min(100000000, Number(total) || 0));
+      var orderNo = genOrderNo();
       var order = {
-        orderNumber: genOrderNo(),
+        orderNumber: orderNo,
         customerName: customerName,
         email: email,
         phone: phone,
@@ -792,17 +924,22 @@
         source: { stringValue: 'web' }
       };
 
-      function showDone(extraNote) {
+      function showDone(extraNote, payRedirectUrl) {
         clear(cont);
         var done = el('div', 'card');
-        done.appendChild(el('span', 'status-ok', 'Siparişiniz Uygulamaya Kaydedildi'));
+        done.appendChild(el('span', statusBadgeClass('Beklemede'), 'Siparişiniz Kaydedildi • Beklemede'));
         var h = el('h2', '', order.orderNumber); h.style.margin = '12px 0 6px';
         done.appendChild(h);
-        done.appendChild(el('p', '', 'Siparişiniz doğrudan mağaza yönetim uygulamasına kaydedildi. Online ödeme alınmadı.'));
+        done.appendChild(el('p', '', 'Siparişiniz doğrudan mağaza yönetim uygulamasına kaydedildi. Durumunuzu Sipariş Sorgula sayfasından canlı takip edebilirsiniz.'));
         if (extraNote) done.appendChild(el('div', 'info-note', extraNote));
-        done.appendChild(el('div', 'pre-text', 'Müşteri: ' + order.customerName + '\nE-posta: ' + order.email + '\nTelefon: ' + order.phone + '\nToplam: ' + formatTL(order.totalAmount) + '\n\n' + order.itemsSummary));
+        done.appendChild(el('div', 'pre-text', 'Müşteri: ' + order.customerName + '\nE-posta: ' + order.email + '\nTelefon: ' + order.phone + '\nÖdeme Yöntemi: ' + order.paymentMethod + '\nToplam: ' + formatTL(order.totalAmount) + '\n\n' + order.itemsSummary));
 
         var btns = el('div', 'btn-stack');
+        if (payRedirectUrl && payRedirectUrl.indexOf('https://') === 0) {
+          var payBtn = link(payRedirectUrl, 'btn-primary', '💳 İyzico Ödeme Sayfasına Git');
+          payBtn.target = '_blank'; payBtn.rel = 'noopener noreferrer';
+          btns.appendChild(payBtn);
+        }
         if (STORE.whatsappNumber) {
           var wa = link('https://wa.me/' + STORE.whatsappNumber + '?text=' + encodeURIComponent(waText), 'btn-wa', '💬 WhatsApp ile de Bildir');
           wa.target = '_blank'; wa.rel = 'noopener noreferrer';
@@ -820,21 +957,64 @@
         toast('Siparişiniz kaydedildi: ' + order.orderNumber);
       }
 
-      saveToCloud('orders', genDocId('ord'), fields).then(function () {
+      sha256Hex(order.email).catch(function () { return ''; }).then(function (emailHash) {
+        var savePromise;
+        if (emailHash && /^[a-f0-9]{64}$/.test(emailHash)) {
+          var statusFields = {
+            orderNumber: strField(order.orderNumber, 48),
+            emailHash: { stringValue: emailHash },
+            status: { stringValue: 'Beklemede' },
+            paymentMethod: strField(order.paymentMethod, 60),
+            totalAmount: { doubleValue: safeTotal }
+          };
+          savePromise = saveOrderAndStatusToCloud(genDocId('ord'), fields, order.orderNumber, statusFields);
+        } else {
+          savePromise = saveToCloud('orders', genDocId('ord'), fields);
+        }
+        return savePromise;
+      }).then(function () {
         var orders = getOrders(); orders.unshift(order); saveOrders(orders); saveCart([]);
         if (STORE.orderApiUrl && STORE.orderApiUrl.indexOf('https://') === 0) {
           fetch(STORE.orderApiUrl, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify(order)
-          }).then(function (r) {
-            showDone(r.ok ? 'Sipariş bilgileriniz ek API adresine de iletildi.' : '');
-          }).catch(function () { showDone(''); });
+          }).catch(function () {});
+        }
+        if (paymentMethod === 'İyzico Sanal POS' && STORE.iyzicoProxyUrl && STORE.iyzicoProxyUrl.indexOf('https://') === 0) {
+          submitBtn.textContent = 'İyzico ödeme oturumu oluşturuluyor…';
+          fetch(STORE.iyzicoProxyUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({
+              orderNumber: order.orderNumber,
+              totalAmount: order.totalAmount,
+              customerName: order.customerName,
+              email: order.email,
+              phone: order.phone,
+              city: order.city,
+              address: order.address,
+              itemsSummary: order.itemsSummary
+            })
+          }).then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+              var payUrl = data && (data.paymentPageUrl || data.checkoutFormUrl || data.url);
+              if (typeof payUrl === 'string' && payUrl.indexOf('https://') === 0) {
+                showDone('İyzico güvenli ödeme sayfası hazır. Aşağıdaki butondan kart ödemenizi tamamlayabilirsiniz.', payUrl);
+                window.location.href = payUrl;
+              } else {
+                showDone('Siparişiniz kaydedildi. İyzico ödeme bağlantısı alınamadı; Havale / EFT veya WhatsApp üzerinden ödemenizi tamamlayabilirsiniz.', '');
+              }
+            }).catch(function () {
+              showDone('Siparişiniz kaydedildi. İyzico sunucusuna ulaşılamadı; Havale / EFT veya WhatsApp üzerinden ödemenizi tamamlayabilirsiniz.', '');
+            });
+        } else if (paymentMethod === 'İyzico Sanal POS') {
+          showDone('Siparişiniz kaydedildi. İyzico ödeme sunucu adresi henüz tanımlanmadığı için kart ödeme bağlantısı mağaza tarafından paylaşılacaktır.', '');
         } else {
-          showDone('');
+          showDone(STORE.bankInfo ? 'Havale / EFT açıklamasına ' + order.orderNumber + ' kodunu yazmayı unutmayın.' : '', '');
         }
       }).catch(function (err) {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Siparişi Oluştur';
+        refreshPaymentUI();
         errBox.textContent = (err && err.message ? err.message : 'Sipariş kaydedilemedi.') + ' Sepetiniz korundu; lütfen tekrar deneyin veya WhatsApp üzerinden sipariş verin.';
         errBox.style.display = 'block';
         if (STORE.whatsappNumber && !formCard.querySelector('.wa-fallback-btn')) {
@@ -851,7 +1031,10 @@
   }
 
   function renderQuery(root) {
-    root.appendChild(makeBanner('Sipariş Sorgula', 'Sipariş numaranız ve e-posta adresinizle durumunuzu kontrol edin.'));
+    root.appendChild(makeBanner(
+      STORE.orderQueryTitle || 'Sipariş Sorgula',
+      STORE.orderQuerySubtitle || 'Sipariş numaranız ve e-posta adresinizle canlı sipariş durumunuzu kontrol edin.'
+    ));
     var cont = el('div', 'container stack');
     var card = el('form', 'card');
     var fNo = makeField('Sipariş No', 'text', 'orderNumber', 'ORAR-2026-1234', true);
@@ -859,27 +1042,117 @@
     card.appendChild(fNo.wrap); card.appendChild(fEm.wrap);
     var btn = el('button', 'btn-primary', '🔍 Sorgula'); btn.type = 'submit'; card.appendChild(btn);
     var result = el('div');
+
+    function renderQueryResult(data, isLive) {
+      clear(result);
+      var box = el('div', 'card');
+      var st = data.status || 'Beklemede';
+      box.appendChild(el('span', statusBadgeClass(st), st));
+      var h = el('h3', '', data.orderNumber); h.style.margin = '10px 0 4px'; box.appendChild(h);
+      var sourceNote = el('small', '', isLive ? '● Canlı veritabanı sonucu' : '○ Yerel cihaz kaydı (canlı güncelleme alınamadı)');
+      sourceNote.style.color = 'var(--muted)'; sourceNote.style.display = 'block'; sourceNote.style.marginBottom = '10px';
+      box.appendChild(sourceNote);
+      var lines = [];
+      if (data.updatedAtText) lines.push('Son Güncelleme: ' + data.updatedAtText);
+      else if (data.createdAt) lines.push('Tarih: ' + data.createdAt);
+      if (data.customerName) lines.push('Müşteri: ' + data.customerName);
+      if (data.paymentMethod) lines.push('Ödeme Yöntemi: ' + data.paymentMethod);
+      lines.push('Toplam: ' + formatTL(data.totalAmount));
+      if (data.itemsSummary) lines.push('\n' + data.itemsSummary);
+      box.appendChild(el('div', 'pre-text', lines.join('\n')));
+      result.appendChild(box);
+    }
+
     card.onsubmit = function (ev) {
       ev.preventDefault(); clear(result);
-      var no = fNo.input.value.trim().toUpperCase();
+      var no = fNo.input.value.trim().toUpperCase().replace(/[^A-Z0-9_\-]/g, '');
       var em = fEm.input.value.trim().toLowerCase();
-      var found = getOrders().find(function (o) {
+      if (!no || !em) return;
+      var localOrders = getOrders();
+      var localFound = localOrders.find(function (o) {
         return o.orderNumber.toUpperCase() === no && o.email.toLowerCase() === em;
       });
-      var box = el('div', 'card');
-      if (!found) box.textContent = 'Bu cihazda eşleşen sipariş bulunamadı.';
-      else {
-        box.appendChild(el('span', 'status-ok', found.status));
-        var h = el('h3', '', found.orderNumber); h.style.margin = '10px 0'; box.appendChild(h);
-        box.appendChild(el('div', 'pre-text', 'Tarih: ' + found.createdAt + '\nMüşteri: ' + found.customerName + '\nÖdeme Tercihi: ' + found.paymentMethod + '\nToplam: ' + formatTL(found.totalAmount) + '\n\n' + found.itemsSummary));
+      btn.disabled = true;
+      btn.textContent = 'Sorgulanıyor…';
+
+      if (hasCloudConfig()) {
+        var pid = encodeURIComponent(String(STORE.firebaseProjectId).trim());
+        var dbId = encodeURIComponent(String(STORE.firestoreDatabaseId).trim());
+        var uid = encodeURIComponent(String(STORE.storeOwnerUid).trim());
+        var statusUrl = 'https://firestore.googleapis.com/v1/projects/' + pid + '/databases/' + dbId +
+          '/documents/users/' + uid + '/orderStatus/' + encodeURIComponent(no);
+
+        Promise.all([
+          sha256Hex(em).catch(function () { return ''; }),
+          fetch(statusUrl, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+        ]).then(function (res) {
+          btn.disabled = false; btn.textContent = '🔍 Sorgula';
+          var emailHash = res[0];
+          var doc = res[1];
+          if (doc && doc.fields) {
+            var d = parseDocFields(doc);
+            if (emailHash && d.emailHash === emailHash) {
+              var liveStatus = d.status || 'Beklemede';
+              var updatedAtText = '';
+              if (doc.updateTime) {
+                try { updatedAtText = new Date(doc.updateTime).toLocaleString('tr-TR'); } catch (e) {}
+              }
+              if (localFound) {
+                localFound.status = liveStatus;
+                saveOrders(localOrders);
+              }
+              renderQueryResult({
+                orderNumber: d.orderNumber || no,
+                status: liveStatus,
+                paymentMethod: d.paymentMethod || (localFound ? localFound.paymentMethod : ''),
+                totalAmount: Number(d.totalAmount) || (localFound ? localFound.totalAmount : 0),
+                customerName: localFound ? localFound.customerName : '',
+                itemsSummary: localFound ? localFound.itemsSummary : '',
+                createdAt: localFound ? localFound.createdAt : '',
+                updatedAtText: updatedAtText
+              }, true);
+              return;
+            } else {
+              var mismatch = el('div', 'card');
+              mismatch.textContent = 'Sipariş numarası ile e-posta adresi eşleşmiyor. Lütfen kontrol edin.';
+              result.appendChild(mismatch);
+              return;
+            }
+          }
+          if (localFound) {
+            renderQueryResult(localFound, false);
+          } else {
+            var nf = el('div', 'card');
+            nf.textContent = 'Bu bilgilerle eşleşen bir sipariş bulunamadı. Sipariş numaranızı ve e-posta adresinizi kontrol edin.';
+            result.appendChild(nf);
+          }
+        }).catch(function () {
+          btn.disabled = false; btn.textContent = '🔍 Sorgula';
+          if (localFound) renderQueryResult(localFound, false);
+          else {
+            var errBox = el('div', 'card');
+            errBox.textContent = 'Sipariş durumu şu an sorgulanamadı. Lütfen tekrar deneyin.';
+            result.appendChild(errBox);
+          }
+        });
+      } else {
+        btn.disabled = false; btn.textContent = '🔍 Sorgula';
+        if (localFound) renderQueryResult(localFound, false);
+        else {
+          var box = el('div', 'card');
+          box.textContent = 'Bu cihazda eşleşen sipariş bulunamadı.';
+          result.appendChild(box);
+        }
       }
-      result.appendChild(box);
     };
     cont.appendChild(card); cont.appendChild(result); root.appendChild(cont);
   }
 
   function renderContact(root) {
-    root.appendChild(makeBanner('İletişim', 'Sorularınız, teklif talepleriniz ve destek için bize hemen yazın.'));
+    root.appendChild(makeBanner(
+      STORE.contactBannerTitle || 'İletişim',
+      STORE.contactBannerSubtitle || 'Sorularınız, teklif talepleriniz ve destek için bize hemen yazın.'
+    ));
     var cont = el('div', 'container stack');
     var two = el('div', 'two-col');
     two.appendChild(makeContactInfoCard());
@@ -887,7 +1160,7 @@
     cont.appendChild(two);
 
     var legal = el('div', 'card');
-    legal.appendChild(el('h3', '', 'Yasal Belgeler'));
+    legal.appendChild(el('h3', '', STORE.footerLegalTitle || 'Yasal Belgeler'));
     [
       ['KVKK Aydınlatma Metni', 'kvkk/'],
       ['Gizlilik Politikası', 'gizlilik-politikasi/'],
@@ -913,10 +1186,10 @@
     });
     var cta = el('div', 'card page-cta');
     var tx = el('div');
-    tx.appendChild(el('h3', '', 'Yardıma mı ihtiyacınız var?'));
-    tx.appendChild(el('p', '', 'Aklınızdaki sorular için iletişim formundan veya WhatsApp hattımızdan bize yazabilirsiniz.'));
+    tx.appendChild(el('h3', '', STORE.pageCtaTitle || 'Yardıma mı ihtiyacınız var?'));
+    tx.appendChild(el('p', '', STORE.pageCtaSubtitle || 'Aklınızdaki sorular için iletişim formundan veya WhatsApp hattımızdan bize yazabilirsiniz.'));
     cta.appendChild(tx);
-    cta.appendChild(link(url('iletisim/'), 'btn-primary', 'İletişime Geç'));
+    cta.appendChild(link(url('iletisim/'), 'btn-primary', STORE.contactCtaButtonText || 'İletişime Geç'));
     cont.appendChild(cta);
     root.appendChild(cont);
   }
@@ -933,7 +1206,7 @@
     grid.appendChild(col1);
 
     var col2 = el('div');
-    col2.appendChild(el('h4', '', 'Hızlı Bağlantılar'));
+    col2.appendChild(el('h4', '', STORE.footerLinksTitle || 'Hızlı Bağlantılar'));
     var l1 = el('div', 'footer-links');
     [['Ana Sayfa', ''], ['Ürünler', 'urunler/'], ['Sipariş Sorgula', 'siparis-sorgula/'], ['İletişim', 'iletisim/']].forEach(function (pair) {
       l1.appendChild(link(url(pair[1]), 'footer-link', pair[0]));
@@ -942,7 +1215,7 @@
     col2.appendChild(l1); grid.appendChild(col2);
 
     var col3 = el('div');
-    col3.appendChild(el('h4', '', 'Yasal Belgeler'));
+    col3.appendChild(el('h4', '', STORE.footerLegalTitle || 'Yasal Belgeler'));
     var l2 = el('div', 'footer-links');
     [['KVKK', 'kvkk/'], ['Gizlilik Politikası', 'gizlilik-politikasi/'], ['Kullanım Şartları', 'kullanim-sartlari/']].forEach(function (pair) {
       l2.appendChild(link(url(pair[1]), 'footer-link', pair[0]));
@@ -953,14 +1226,13 @@
 
     var bot = el('div', 'footer-bottom');
     bot.appendChild(el('div', '', STORE.copyrightText || ''));
-    var badge = link('https://www.orar.tr', 'orar-brand-pill');
-    badge.target = '_blank'; badge.rel = 'noopener noreferrer';
+    var badge = link(url(''), 'orar-brand-pill');
     var bi = el('img', 'orar-brand-logo');
-    bi.src = url(STORE.orarLogo || STORE.logo); bi.alt = 'Orar TR';
+    bi.src = url(STORE.logo || STORE.appIcon); bi.alt = STORE.brandName || '';
     badge.appendChild(bi);
     var bt = el('div', 'orar-brand-text');
-    bt.appendChild(el('strong', '', 'Orar TR'));
-    bt.appendChild(el('span', '', 'www.orar.tr'));
+    bt.appendChild(el('strong', '', STORE.brandName || 'Mağaza'));
+    bt.appendChild(el('span', '', STORE.poweredByText || 'Resmi Mağaza'));
     badge.appendChild(bt);
     bot.appendChild(badge);
     f.appendChild(bot);
