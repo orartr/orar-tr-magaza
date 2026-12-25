@@ -50,7 +50,7 @@ h1, h2, h3, .price, .brand-name {
 }
 .brand-logo {
   width: 44px; height: 44px; border-radius: 50%;
-  object-fit: cover; border: 2px solid var(--cyan);
+  object-fit: contain; background: #fff; padding: 2px; border: 2px solid var(--cyan);
 }
 .brand-name { font-weight: 700; font-size: 1.18rem; }
 .desktop-nav { display: none; align-items: center; gap: 6px; }
@@ -167,9 +167,9 @@ h1, h2, h3, .price, .brand-name {
   max-width: 980px; margin-left: auto; margin-right: auto; padding: 0 18px;
 }
 .showcase-img {
-  width: 100%; border-radius: 26px; display: block;
+  width: 100%; max-height: 460px; height: auto; border-radius: 26px; display: block;
   box-shadow: 0 18px 42px rgba(7,19,38,0.18);
-  object-fit: cover; aspect-ratio: 16 / 9;
+  object-fit: contain; background: #fff;
   border: 4px solid #fff;
 }
 
@@ -222,9 +222,10 @@ h1, h2, h3, .price, .brand-name {
 }
 .product-img-wrap {
   width: 100%; aspect-ratio: 4 / 3; overflow: hidden;
-  border-radius: 16px; background: var(--navy-deep); margin-bottom: 16px;
+  border-radius: 16px; background: #f1f5f9; margin-bottom: 16px;
+  display: flex; align-items: center; justify-content: center; padding: 8px;
 }
-.product-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.product-img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 10px; }
 .product-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .product-top h3 { margin: 0; font-size: 1.24rem; line-height: 1.25; }
 .product-desc { color: var(--muted); font-size: 0.94rem; margin: 10px 0 12px; flex: 1; }
@@ -284,7 +285,7 @@ h1, h2, h3, .price, .brand-name {
 
 /* Cart */
 .cart-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-.cart-thumb { width: 88px; height: 88px; border-radius: 16px; object-fit: cover; background: var(--navy-deep); }
+.cart-thumb { width: 88px; height: 88px; border-radius: 16px; object-fit: contain; background: #f1f5f9; padding: 4px; }
 .cart-info { flex: 1; min-width: 170px; }
 .qty-box {
   display: inline-flex; align-items: center; border: 1px solid var(--border);
@@ -366,7 +367,7 @@ h1, h2, h3, .price, .brand-name {
   text-decoration: none;
 }
 .orar-brand-logo {
-  width: 30px; height: 30px; border-radius: 50%; object-fit: cover;
+  width: 32px; height: 32px; border-radius: 50%; object-fit: contain; background: #fff; padding: 2px;
   border: 1.5px solid var(--cyan);
 }
 .orar-brand-text { display: flex; flex-direction: column; line-height: 1.2; }
@@ -423,10 +424,26 @@ h1, h2, h3, .price, .brand-name {
   max-width: calc(100vw - 32px); text-align: center;
 }
 .toast.show { opacity: 1; }
-.status-ok {
+.status-ok, .status-badge {
   display: inline-block; background: var(--ok-bg); color: var(--ok-fg);
   padding: 5px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 700;
 }
+.status-pending { background: #fef3c7; color: #b45309; }
+.status-approved { background: #e0f2fe; color: #0369a1; }
+.status-processing { background: #ede9fe; color: #6d28d9; }
+.status-completed { background: #d1fae5; color: #047857; }
+.status-cancelled { background: #fee2e2; color: #b91c1c; }
+.pay-option-card {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px; border-radius: 14px; border: 1.5px solid var(--border);
+  background: #fff; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  margin-bottom: 10px;
+}
+.pay-option-card.selected {
+  border-color: var(--blue); background: var(--sky-soft);
+}
+.pay-option-card strong { display: block; font-size: 0.96rem; color: var(--text); }
+.pay-option-card small { display: block; font-size: 0.83rem; color: var(--muted); }
 .pre-text { white-space: pre-wrap; color: var(--text); }
 .legal-row {
   display: flex; justify-content: space-between; align-items: center;
