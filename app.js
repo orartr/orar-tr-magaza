@@ -60,9 +60,13 @@
     var drawerTitle = document.querySelector('.drawer-head strong');
     if (drawerTitle) drawerTitle.textContent = STORE.brandName || 'Mağaza';
     if (isSafeImgSrc(STORE.logo)) {
+      var logoResolved = url(STORE.logo);
       document.querySelectorAll('.brand-logo').forEach(function (img) {
-        img.src = url(STORE.logo);
+        img.src = logoResolved;
         img.alt = STORE.brandName || '';
+      });
+      document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(function (lnk) {
+        lnk.href = logoResolved;
       });
     }
     var waFab = document.querySelector('.wa-fab');
@@ -111,28 +115,75 @@
     var tag = (ae.tagName || '').toUpperCase();
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   }
+  var jsonFallbackDone = false;
+  function fetchJsonNoCache(u, label) {
+    return fetch(u, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) {
+        if (window.console && console.warn) {
+          console.warn('[Canlı Senkron]', label, 'HTTP', r.status, u);
+        }
+        return { ok: false, status: r.status, data: null };
+      }
+      return r.json().then(function (d) { return { ok: true, status: r.status, data: d }; });
+    }).catch(function (err) {
+      if (window.console && console.warn) {
+        console.warn('[Canlı Senkron]', label, 'bağlantı hatası', err);
+      }
+      return { ok: false, status: 0, data: null };
+    });
+  }
+  function applyStoreJsonSnapshot(snap) {
+    if (!snap || typeof snap !== 'object') return;
+    Object.keys(snap).forEach(function (k) {
+      if (snap[k] !== undefined && snap[k] !== null) STORE[k] = snap[k];
+    });
+    updateChromeFromStore();
+    buildDrawer();
+    renderFooter();
+    if (!((ROUTE === 'checkout' || ROUTE === 'contact' || ROUTE === 'query' || ROUTE === 'products') && isUserTyping())) {
+      renderMain();
+    }
+  }
+  function tryStaticJsonFallback() {
+    if (jsonFallbackDone) return;
+    jsonFallbackDone = true;
+    fetchJsonNoCache(url('data/store.json?t=' + Date.now()), 'store.json').then(function (res) {
+      if (res.ok && res.data) applyStoreJsonSnapshot(res.data);
+    });
+  }
   function syncLiveFromCloud() {
-    if (!hasCloudConfig()) return;
+    if (!hasCloudConfig()) {
+      tryStaticJsonFallback();
+      return;
+    }
     var pid = encodeURIComponent(String(STORE.firebaseProjectId).trim());
     var dbId = encodeURIComponent(String(STORE.firestoreDatabaseId).trim());
     var uid = encodeURIComponent(String(STORE.storeOwnerUid).trim());
     var base = 'https://firestore.googleapis.com/v1/projects/' + pid + '/databases/' + dbId + '/documents/users/' + uid;
-    var opts = { cache: 'no-store' };
     Promise.all([
-      fetch(base + '/storefront/config', opts).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
-      fetch(base + '/products?pageSize=200', opts).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
-      fetch(base + '/pages?pageSize=100', opts).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      fetchJsonNoCache(base + '/storefront/config', 'storefront/config'),
+      fetchJsonNoCache(base + '/products?pageSize=200', 'products'),
+      fetchJsonNoCache(base + '/pages?pageSize=100', 'pages')
     ]).then(function (res) {
-      var cfgDoc = res[0];
-      var prodList = res[1];
-      var pageList = res[2];
+      var cfgRes = res[0];
+      var prodRes = res[1];
+      var pageRes = res[2];
+      var cfgDoc = cfgRes.ok ? cfgRes.data : null;
+      var anyOk = cfgRes.ok || prodRes.ok || pageRes.ok;
+      if (!anyOk) {
+        tryStaticJsonFallback();
+        return;
+      }
       var sigParts = [];
 
       if (cfgDoc && cfgDoc.fields) {
         var c = parseDocFields(cfgDoc);
         sigParts.push(cfgDoc.updateTime || JSON.stringify(c));
+        ['brandName', 'themeId'].forEach(function (k) {
+          if (typeof c[k] === 'string' && c[k].trim() !== '') STORE[k] = c[k];
+        });
         [
-          'brandName','heroBadge','heroTitle','heroSubtitle','heroButtonText','heroSecondaryButtonText',
+          'heroBadge','heroTitle','heroSubtitle','heroButtonText','heroSecondaryButtonText',
           'trustBadge1','trustBadge2','trustBadge3',
           'feature1Title','feature1Desc','feature2Title','feature2Desc','feature3Title','feature3Desc',
           'contactCtaTitle','contactCtaSubtitle','contactCtaButtonText',
@@ -141,24 +192,31 @@
           'contactBannerTitle','contactBannerSubtitle','contactFormTitle','contactFormSubtitle',
           'footerLinksTitle','footerLegalTitle','pageCtaTitle','pageCtaSubtitle',
           'aboutBadge','aboutTitle','aboutContent','productsSectionTitle','productsSectionSubtitle',
-          'address','phone','email','whatsappNumber','bankInfo','copyrightText','poweredByText','themeId'
+          'address','phone','email','whatsappNumber','bankInfo','copyrightText','poweredByText'
         ].forEach(function (k) {
-          if (typeof c[k] === 'string' && c[k] !== '') STORE[k] = c[k];
+          if (typeof c[k] === 'string') STORE[k] = c[k];
         });
         if (typeof c.iyzicoEnabled === 'boolean') STORE.iyzicoEnabled = c.iyzicoEnabled;
         if (typeof c.iyzicoProxyUrl === 'string') STORE.iyzicoProxyUrl = c.iyzicoProxyUrl.trim();
-        if (typeof c.kvkkText === 'string' && c.kvkkText !== '') STORE.legal.kvkk = c.kvkkText;
-        if (typeof c.privacyPolicyText === 'string' && c.privacyPolicyText !== '') STORE.legal.privacy = c.privacyPolicyText;
-        if (typeof c.termsText === 'string' && c.termsText !== '') STORE.legal.terms = c.termsText;
-        if (c.logoData && isSafeImgSrc(c.logoData)) STORE.logo = c.logoData;
-        if (c.bannerData && isSafeImgSrc(c.bannerData)) STORE.banner = c.bannerData;
+        if (typeof c.kvkkText === 'string') STORE.legal.kvkk = c.kvkkText;
+        if (typeof c.privacyPolicyText === 'string') STORE.legal.privacy = c.privacyPolicyText;
+        if (typeof c.termsText === 'string') STORE.legal.terms = c.termsText;
+        if (typeof c.logoData === 'string') {
+          if (c.logoData !== '' && isSafeImgSrc(c.logoData)) STORE.logo = c.logoData;
+          else if (c.logoData === '' && STORE.initialLogo) STORE.logo = STORE.initialLogo;
+        }
+        if (typeof c.bannerData === 'string') {
+          if (c.bannerData !== '' && isSafeImgSrc(c.bannerData)) STORE.banner = c.bannerData;
+          else if (c.bannerData === '' && STORE.initialBanner) STORE.banner = STORE.initialBanner;
+        }
         if (typeof c.whatsappNumber === 'string') {
           STORE.whatsappNumber = c.whatsappNumber.replace(/\D/g, '');
         }
       }
 
-      if (prodList && Array.isArray(prodList.documents)) {
-        var mappedProds = prodList.documents.map(function (d) {
+      if (prodRes.ok && prodRes.data) {
+        var rawProds = Array.isArray(prodRes.data.documents) ? prodRes.data.documents : [];
+        var mappedProds = rawProds.map(function (d) {
           var p = parseDocFields(d);
           var lid = Number(p.localId) || 0;
           return {
@@ -176,11 +234,15 @@
           return (Number(a.id) || 0) - (Number(b.id) || 0);
         });
         STORE.products = mappedProds;
-        sigParts.push(mappedProds.map(function (x) { return x.id + ':' + x._ut + ':' + x.price + ':' + x.name; }).join('|'));
+        sigParts.push('P:' + mappedProds.map(function (x) {
+          var im = String(x.image || '');
+          return x.id + ':' + x._ut + ':' + x.price + ':' + x.name + ':' + x.description.length + ':' + x.category + ':' + im.length + ':' + im.slice(-12);
+        }).join('|'));
       }
 
-      if (pageList && Array.isArray(pageList.documents)) {
-        var mappedPages = pageList.documents.map(function (d) {
+      if (pageRes.ok && pageRes.data) {
+        var rawPages = Array.isArray(pageRes.data.documents) ? pageRes.data.documents : [];
+        var mappedPages = rawPages.map(function (d) {
           var pg = parseDocFields(d);
           return {
             id: Number(pg.localId) || 0,
@@ -195,7 +257,9 @@
           return (a.id || 0) - (b.id || 0);
         });
         STORE.pages = mappedPages;
-        sigParts.push(mappedPages.map(function (x) { return x.id + ':' + x._ut + ':' + x.slug; }).join('|'));
+        sigParts.push('G:' + mappedPages.map(function (x) {
+          return x.id + ':' + x._ut + ':' + x.slug + ':' + x.title + ':' + x.content.length;
+        }).join('|'));
       }
 
       var newSig = sigParts.join('##');
@@ -204,7 +268,7 @@
         updateChromeFromStore();
         buildDrawer();
         renderFooter();
-        if (!((ROUTE === 'checkout' || ROUTE === 'contact') && isUserTyping())) {
+        if (!((ROUTE === 'checkout' || ROUTE === 'contact' || ROUTE === 'query' || ROUTE === 'products') && isUserTyping())) {
           renderMain();
         }
       }
